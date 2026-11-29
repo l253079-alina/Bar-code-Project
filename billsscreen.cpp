@@ -97,7 +97,7 @@ void BillsScreen::openSelectedBill()
         if (!product.has_value())
             continue;
         line.productName = product->name;
-        line.taxPerUnit = product->taxPerUnit;
+        line.taxPerUnit = product->taxAmountForPrice(line.unitPriceWithoutTax);
     }
 
     BillDialog billDialog(selectedBill, this);
