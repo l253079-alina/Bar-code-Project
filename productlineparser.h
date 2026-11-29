@@ -1,5 +1,7 @@
 #pragma once
+
 #include "product.h"
+
 #include <QString>
 #include <QStringList>
 
@@ -9,6 +11,7 @@ public:
 
 private:
     static bool isMeasurementUnit(const QString& token);
-    static bool areAllNumbers(const QStringList& tokens, int firstTokenIndex, int tokenCount);
+    static bool readAmount(const QString& token, double& value, bool& isPercentage);
+    static bool hasValidNumbers(const QStringList& tokens, int firstTokenIndex);
     static bool hasCategoryToken(const QStringList& tokens);
 };

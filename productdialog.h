@@ -4,6 +4,7 @@
 #include "product.h"
 #include "productcatalog.h"
 #include "standardnames.h"
+
 #include <QDialog>
 
 class QComboBox;
@@ -31,6 +32,8 @@ private:
     QDoubleSpinBox* unitPriceSpinBox = nullptr;
     QDoubleSpinBox* taxSpinBox = nullptr;
     QDoubleSpinBox* discountSpinBox = nullptr;
+    QComboBox* taxTypeComboBox = nullptr;
+    QComboBox* discountTypeComboBox = nullptr;
     QDoubleSpinBox* quantitySpinBox = nullptr;
     QLabel* barcodeLabel = nullptr;
 

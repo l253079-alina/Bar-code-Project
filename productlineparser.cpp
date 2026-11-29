@@ -4,22 +4,42 @@
 
 static const int categoryIdLength = 2;
 
-bool ProductLineParser::isMeasurementUnit(const QString& token){
+bool ProductLineParser::isMeasurementUnit(const QString& token)
+{
     const QString lowerCaseToken = token.toLower();
-    return lowerCaseToken == OrderConstants::measurementUnitCount || lowerCaseToken == OrderConstants::measurementUnitWeight;
+    return lowerCaseToken == OrderConstants::measurementUnitCount
+        || lowerCaseToken == OrderConstants::measurementUnitWeight;
 }
 
-bool ProductLineParser::areAllNumbers(const QStringList& tokens, int firstTokenIndex, int tokenCount) {
-    for (int offset = 0; offset < tokenCount; ++offset) {
-        bool conversionWorked = false;
-        tokens[firstTokenIndex + offset].toDouble(&conversionWorked);
-        if (!conversionWorked)
-            return false;
-    }
+bool ProductLineParser::readAmount(const QString& token, double& value, bool& isPercentage)
+{
+    QString numberText = token.trimmed();
+    isPercentage = numberText.endsWith(QChar('%'));
+    if (isPercentage)
+        numberText.chop(1);
+
+    bool conversionWorked = false;
+    value = numberText.toDouble(&conversionWorked);
+    return conversionWorked;
+}
+
+bool ProductLineParser::hasValidNumbers(const QStringList& tokens, int firstTokenIndex)
+{
+    double ignoredValue = 0.0;
+    bool ignoredIsPercentage = false;
+    if (!readAmount(tokens[firstTokenIndex], ignoredValue, ignoredIsPercentage) || ignoredIsPercentage)
+        return false;
+    if (!readAmount(tokens[firstTokenIndex + 1], ignoredValue, ignoredIsPercentage))
+        return false;
+    if (!readAmount(tokens[firstTokenIndex + 2], ignoredValue, ignoredIsPercentage))
+        return false;
+    if (!readAmount(tokens[firstTokenIndex + 3], ignoredValue, ignoredIsPercentage) || ignoredIsPercentage)
+        return false;
     return true;
 }
 
-bool ProductLineParser::hasCategoryToken(const QStringList& tokens) {
+bool ProductLineParser::hasCategoryToken(const QStringList& tokens)
+{
     if (tokens.size() < 4)
         return false;
 
@@ -33,7 +53,8 @@ bool ProductLineParser::hasCategoryToken(const QStringList& tokens) {
     return tokens[1].startsWith(candidate);
 }
 
-bool ProductLineParser::parseLine(const QString& rawLine, Product& product) {
+bool ProductLineParser::parseLine(const QString& rawLine, Product& product)
+{
     QString lineWithoutEndMarker = rawLine.trimmed();
     if (lineWithoutEndMarker.endsWith('#'))
         lineWithoutEndMarker.chop(1);
@@ -52,7 +73,7 @@ bool ProductLineParser::parseLine(const QString& rawLine, Product& product) {
 
     int unitTokenIndex = -1;
     for (int index = leadingTokenCount + 1; index + numberTokenCount + 1 < tokens.size(); ++index) {
-        if (isMeasurementUnit(tokens[index]) && areAllNumbers(tokens, index + 1, numberTokenCount)) {
+        if (isMeasurementUnit(tokens[index]) && hasValidNumbers(tokens, index + 1)) {
             unitTokenIndex = index;
             break;
         }
@@ -73,8 +94,8 @@ bool ProductLineParser::parseLine(const QString& rawLine, Product& product) {
     product.name = tokens.mid(leadingTokenCount, unitTokenIndex - leadingTokenCount).join(' ');
     product.measurementUnit = tokens[unitTokenIndex].toLower();
     product.unitPrice = tokens[unitTokenIndex + 1].toDouble();
-    product.taxPerUnit = tokens[unitTokenIndex + 2].toDouble();
-    product.discountPerUnit = tokens[unitTokenIndex + 3].toDouble();
+    readAmount(tokens[unitTokenIndex + 2], product.taxValue, product.taxIsPercentage);
+    readAmount(tokens[unitTokenIndex + 3], product.discountValue, product.discountIsPercentage);
     product.availableQuantity = tokens[unitTokenIndex + 4].toDouble();
     product.barcodeFilePath = tokens.mid(unitTokenIndex + numberTokenCount + 1).join(' ');
     return true;

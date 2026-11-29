@@ -1,9 +1,12 @@
 #include "productdialog.h"
+
 #include "orderconstants.h"
+
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -15,7 +18,8 @@ static const double quantityTolerance = 0.0000001;
 
 ProductDialog::ProductDialog(const ProductCatalog& catalog, const CategoryCatalog& categories,
     const optional<Product>& productToEdit, QWidget* parent)
-    : QDialog(parent), productCatalog(catalog), categoryCatalog(categories), originalProduct(productToEdit){
+    : QDialog(parent), productCatalog(catalog), categoryCatalog(categories), originalProduct(productToEdit)
+{
     if (originalProduct.has_value())
         setWindowTitle("Edit product");
     else
@@ -40,6 +44,12 @@ ProductDialog::ProductDialog(const ProductCatalog& catalog, const CategoryCatalo
         amountSpinBox->setDecimals(2);
         amountSpinBox->setRange(0.0, largestAmount);
     }
+    taxTypeComboBox = new QComboBox;
+    taxTypeComboBox->addItem("Percent of unit price", true);
+    taxTypeComboBox->addItem("Rupees per unit", false);
+    discountTypeComboBox = new QComboBox;
+    discountTypeComboBox->addItem("Rupees per unit", false);
+    discountTypeComboBox->addItem("Percent of unit price", true);
     quantitySpinBox->setDecimals(3);
     quantitySpinBox->setRange(0.0, largestAmount);
 
@@ -59,8 +69,10 @@ ProductDialog::ProductDialog(const ProductCatalog& catalog, const CategoryCatalo
         acronymLineEdit->setText(originalProduct->acronym);
         measurementUnitComboBox->setCurrentText(originalProduct->measurementUnit);
         unitPriceSpinBox->setValue(originalProduct->unitPrice);
-        taxSpinBox->setValue(originalProduct->taxPerUnit);
-        discountSpinBox->setValue(originalProduct->discountPerUnit);
+        taxSpinBox->setValue(originalProduct->taxValue);
+        taxTypeComboBox->setCurrentIndex(taxTypeComboBox->findData(originalProduct->taxIsPercentage));
+        discountSpinBox->setValue(originalProduct->discountValue);
+        discountTypeComboBox->setCurrentIndex(discountTypeComboBox->findData(originalProduct->discountIsPercentage));
         quantitySpinBox->setValue(originalProduct->availableQuantity);
         pendingBarcode = originalProduct->barcode;
         barcodeLabel->setText(pendingBarcode);
@@ -70,14 +82,21 @@ ProductDialog::ProductDialog(const ProductCatalog& catalog, const CategoryCatalo
         connect(categoryComboBox, &QComboBox::currentIndexChanged, this, [this] { updatePendingBarcode(); });
     }
 
+    QHBoxLayout* taxLayout = new QHBoxLayout;
+    taxLayout->addWidget(taxSpinBox, 1);
+    taxLayout->addWidget(taxTypeComboBox, 1);
+    QHBoxLayout* discountLayout = new QHBoxLayout;
+    discountLayout->addWidget(discountSpinBox, 1);
+    discountLayout->addWidget(discountTypeComboBox, 1);
+
     QFormLayout* formLayout = new QFormLayout;
     formLayout->addRow("Category", categoryComboBox);
     formLayout->addRow("Product name", nameLineEdit);
     formLayout->addRow("Acronym", acronymLineEdit);
     formLayout->addRow("Measurement unit", measurementUnitComboBox);
     formLayout->addRow("Unit price (PKR)", unitPriceSpinBox);
-    formLayout->addRow("Tax per unit (PKR)", taxSpinBox);
-    formLayout->addRow("Discount per unit (PKR)", discountSpinBox);
+    formLayout->addRow("Tax", taxLayout);
+    formLayout->addRow("Discount", discountLayout);
     formLayout->addRow("Available quantity", quantitySpinBox);
     formLayout->addRow("Barcode", barcodeLabel);
 
@@ -90,11 +109,13 @@ ProductDialog::ProductDialog(const ProductCatalog& catalog, const CategoryCatalo
     layout->addWidget(buttonBox);
 }
 
-QString ProductDialog::selectedCategoryId() const{
+QString ProductDialog::selectedCategoryId() const
+{
     return categoryComboBox->currentData().toString();
 }
 
-void ProductDialog::updatePendingBarcode(){
+void ProductDialog::updatePendingBarcode()
+{
     pendingBarcode.clear();
     const QString chosenCategoryId = selectedCategoryId();
     if (chosenCategoryId.isEmpty()) {
@@ -111,7 +132,8 @@ void ProductDialog::updatePendingBarcode(){
     barcodeLabel->setText(pendingBarcode + " (created automatically)");
 }
 
-Product ProductDialog::product() const{
+Product ProductDialog::product() const
+{
     Product resultingProduct;
     if (originalProduct.has_value()) {
         resultingProduct = *originalProduct;
@@ -120,19 +142,22 @@ Product ProductDialog::product() const{
         resultingProduct.productId = productCatalog.createNextProductId();
         resultingProduct.barcode = pendingBarcode;
         resultingProduct.categoryId = selectedCategoryId();
-        resultingProduct.barcodeFilePath = "Barcodes/" + pendingBarcode + ".png";
+        resultingProduct.barcodeFilePath = "barcodes/" + pendingBarcode + ".png";
     }
     resultingProduct.name = nameLineEdit->text().simplified();
     resultingProduct.acronym = acronymLineEdit->text().trimmed();
     resultingProduct.measurementUnit = measurementUnitComboBox->currentText();
     resultingProduct.unitPrice = unitPriceSpinBox->value();
-    resultingProduct.taxPerUnit = taxSpinBox->value();
-    resultingProduct.discountPerUnit = discountSpinBox->value();
+    resultingProduct.taxValue = taxSpinBox->value();
+    resultingProduct.taxIsPercentage = taxTypeComboBox->currentData().toBool();
+    resultingProduct.discountValue = discountSpinBox->value();
+    resultingProduct.discountIsPercentage = discountTypeComboBox->currentData().toBool();
     resultingProduct.availableQuantity = quantitySpinBox->value();
     return resultingProduct;
 }
 
-void ProductDialog::accept(){
+void ProductDialog::accept()
+{
     const Product enteredProduct = product();
 
     if (!originalProduct.has_value() && pendingBarcode.isEmpty()) {
@@ -152,8 +177,17 @@ void ProductDialog::accept(){
         QMessageBox::warning(this, windowTitle(), "Another product already uses the acronym " + enteredProduct.acronym + ".");
         return;
     }
-    if (enteredProduct.discountPerUnit > enteredProduct.unitPrice) {
-        QMessageBox::warning(this, windowTitle(), "The discount per unit cannot be more than the unit price.");
+    if (enteredProduct.taxIsPercentage && enteredProduct.taxValue > 100.0) {
+        QMessageBox::warning(this, windowTitle(), "A tax percentage cannot be more than 100.");
+        return;
+    }
+    if (enteredProduct.discountIsPercentage && enteredProduct.discountValue > 100.0) {
+        QMessageBox::warning(this, windowTitle(), "A discount percentage cannot be more than 100.");
+        return;
+    }
+    if (!enteredProduct.discountIsPercentage && enteredProduct.discountValue > enteredProduct.unitPrice) {
+        QMessageBox::warning(this, windowTitle(),
+            "The discount in rupees cannot be more than the unit price, because the price cannot become negative.");
         return;
     }
 
