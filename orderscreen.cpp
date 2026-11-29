@@ -22,10 +22,11 @@
 #include <QTimer>
 #include <QVBoxLayout>
 
-static const int tableColumnCount = 9;
-static const int changeColumnIndex = 8;
+static const int tableColumnCount = 10;
+static const int changeColumnIndex = 9;
 
-OrderScreen::OrderScreen(ProductCatalog& catalog, CheckoutService& checkout, HeldOrderService& heldOrders,ManagerApprovalService& approvalService, QWidget* parent)
+OrderScreen::OrderScreen(ProductCatalog& catalog, CheckoutService& checkout, HeldOrderService& heldOrders,
+                         ManagerApprovalService& approvalService, QWidget* parent)
     : QWidget(parent),
       productCatalog(catalog),
       checkoutService(checkout),
@@ -53,7 +54,7 @@ OrderScreen::OrderScreen(ProductCatalog& catalog, CheckoutService& checkout, Hel
     customerLayout->addWidget(quantitySpinBox);
 
     orderTable = new QTableWidget(0, tableColumnCount);
-    orderTable->setHorizontalHeaderLabels({ "Item", "Name", "Unit", "Quantity", "Unit price", "Discount", "Tax", "Line total", "Change" });
+    orderTable->setHorizontalHeaderLabels({ "Item", "Name", "Unit", "Quantity", "Unit price", "Discount", "Tax", "Price to pay", "Line total", "Change" });
     orderTable->setSelectionBehavior(QAbstractItemView::SelectRows);
     orderTable->setSelectionMode(QAbstractItemView::SingleSelection);
     orderTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -111,22 +112,26 @@ OrderScreen::OrderScreen(ProductCatalog& catalog, CheckoutService& checkout, Hel
     refreshTotals();
 }
 
-void OrderScreen::stopScanning(){
+void OrderScreen::stopScanning()
+{
     scanPanel->stopScanning();
 }
 
-void OrderScreen::showMessage(const QString& messageText){
+void OrderScreen::showMessage(const QString& messageText)
+{
     messageLabel->setText(messageText);
 }
 
-void OrderScreen::refreshLater(){
+void OrderScreen::refreshLater()
+{
     QTimer::singleShot(0, this, [this] {
         refreshOrderTable();
         refreshTotals();
     });
 }
 
-void OrderScreen::startNewOrder(){
+void OrderScreen::startNewOrder()
+{
     shoppingCart.clear();
     lastScannedProduct.reset();
     existingOrder.reset();
@@ -136,23 +141,28 @@ void OrderScreen::startNewOrder(){
     refreshOrderTitle();
 }
 
-bool OrderScreen::orderIsSavedAsBilledOrder() const{
+bool OrderScreen::orderIsSavedAsBilledOrder() const
+{
     return existingOrder.has_value() && existingOrder->status != OrderConstants::statusOnHold;
 }
 
-void OrderScreen::refreshOrderTitle(){
+void OrderScreen::refreshOrderTitle()
+{
     if (!existingOrder.has_value()) {
         orderTitleLabel->setText("New order");
         return;
     }
 
     if (existingOrder->status == OrderConstants::statusOnHold)
-        orderTitleLabel->setText("Order " + existingOrder->orderId + " (resumed from on-hold, started "+ existingOrder->orderDate + " " + existingOrder->orderTime + ")");
+        orderTitleLabel->setText("Order " + existingOrder->orderId + " (resumed from on-hold, started "
+                                 + existingOrder->orderDate + " " + existingOrder->orderTime + ")");
     else
-        orderTitleLabel->setText("Order " + existingOrder->orderId + " (editing a " + existingOrder->status+ " order, started " + existingOrder->orderDate + " " + existingOrder->orderTime + ")");
+        orderTitleLabel->setText("Order " + existingOrder->orderId + " (editing a " + existingOrder->status
+                                 + " order, started " + existingOrder->orderDate + " " + existingOrder->orderTime + ")");
 }
 
-QWidget* OrderScreen::createQuantityButtons(int rowIndex){
+QWidget* OrderScreen::createQuantityButtons(int rowIndex)
+{
     QPushButton* minusButton = new QPushButton("-");
     QPushButton* plusButton = new QPushButton("+");
     minusButton->setFixedWidth(32);
@@ -172,7 +182,8 @@ QWidget* OrderScreen::createQuantityButtons(int rowIndex){
     return buttonsWidget;
 }
 
-void OrderScreen::handleScannedBarcode(const QString& scannedBarcode){
+void OrderScreen::handleScannedBarcode(const QString& scannedBarcode)
+{
     const optional<Product> foundProduct = productCatalog.findByBarcode(scannedBarcode);
     if (!foundProduct.has_value()) {
         showMessage("No product found for barcode " + scannedBarcode);
@@ -194,7 +205,8 @@ void OrderScreen::handleScannedBarcode(const QString& scannedBarcode){
                     .arg(FileFieldFormatter::quantity(requiredQuantity), foundProduct->acronym, foundProduct->name));
 }
 
-void OrderScreen::changeQuantityOfRow(int rowIndex, int direction){
+void OrderScreen::changeQuantityOfRow(int rowIndex, int direction)
+{
     const vector<OrderItem>& orderItems = shoppingCart.items();
     if (rowIndex < 0 || rowIndex >= static_cast<int>(orderItems.size()))
         return;
@@ -218,17 +230,26 @@ void OrderScreen::changeQuantityOfRow(int rowIndex, int direction){
     refreshLater();
 }
 
-void OrderScreen::refreshOrderTable(){
+void OrderScreen::refreshOrderTable()
+{
     const int previouslySelectedRow = orderTable->currentRow();
     const vector<OrderItem>& orderItems = shoppingCart.items();
     orderTable->setRowCount(static_cast<int>(orderItems.size()));
     for (size_t itemIndex = 0; itemIndex < orderItems.size(); ++itemIndex) {
         const OrderItem& item = orderItems[itemIndex];
         const int rowIndex = static_cast<int>(itemIndex);
-        const double unitPriceToPay = item.product.unitPrice - item.product.discountPerUnit + item.product.taxPerUnit;
+        const double unitPriceToPay = item.product.priceToPayPerUnit();
 
         QStringList cellTexts;
-        cellTexts << item.product.acronym<< item.product.name<< item.product.measurementUnit<< FileFieldFormatter::quantity(item.quantity)<< FileFieldFormatter::money(item.product.unitPrice)<< FileFieldFormatter::money(item.product.discountPerUnit)<< FileFieldFormatter::money(item.product.taxPerUnit)<< FileFieldFormatter::money(unitPriceToPay * item.quantity);
+        cellTexts << item.product.acronym
+                  << item.product.name
+                  << item.product.measurementUnit
+                  << FileFieldFormatter::quantity(item.quantity)
+                  << FileFieldFormatter::money(item.product.unitPrice)
+                  << FileFieldFormatter::money(item.product.discountAmountPerUnit())
+                  << FileFieldFormatter::money(item.product.taxAmountPerUnit())
+                  << FileFieldFormatter::money(unitPriceToPay)
+                  << FileFieldFormatter::money(BillCalculator::roundMoney(unitPriceToPay * item.quantity));
         for (int columnIndex = 0; columnIndex < cellTexts.size(); ++columnIndex)
             orderTable->setItem(rowIndex, columnIndex, new QTableWidgetItem(cellTexts[columnIndex]));
 
@@ -239,26 +260,38 @@ void OrderScreen::refreshOrderTable(){
         orderTable->setCurrentCell(previouslySelectedRow, 0);
 }
 
-void OrderScreen::refreshTotals(){
-    const BillTotals totals = BillCalculator::calculateTotals(shoppingCart.items());
-    totalsLabel->setText(QString("Without tax: %1    Discount: %2    Tax: %3    Payable: PKR %4").arg(FileFieldFormatter::money(totals.withoutTax),FileFieldFormatter::money(totals.discount),FileFieldFormatter::money(totals.tax),FileFieldFormatter::money(totals.payable)));
+void OrderScreen::refreshTotals()
+{
+    const double seasonalPercent = checkoutService.previewSeasonalPercent(existingOrder);
+    const BillTotals totals = BillCalculator::calculateTotals(shoppingCart.items(), seasonalPercent, 0.0);
+    totalsLabel->setText(QString("Without tax: %1    Discount: %2    Tax: %3    Seasonal discount (%4 %): %5    Payable after discounts: PKR %6")
+                             .arg(FileFieldFormatter::money(totals.withoutTax),
+                                  FileFieldFormatter::money(totals.discount),
+                                  FileFieldFormatter::money(totals.tax),
+                                  FileFieldFormatter::quantity(seasonalPercent),
+                                  FileFieldFormatter::money(totals.seasonalDiscount),
+                                  FileFieldFormatter::money(totals.payable)));
 }
 
-void OrderScreen::showDescription(){
+void OrderScreen::showDescription()
+{
     const int selectedRow = orderTable->currentRow();
     const int itemCount = static_cast<int>(shoppingCart.items().size());
     if (selectedRow >= 0 && selectedRow < itemCount) {
-        QMessageBox::information(this, "Product description",ProductDescriptionFormatter::describe(shoppingCart.items()[selectedRow].product));
+        QMessageBox::information(this, "Product description",
+                                 ProductDescriptionFormatter::describe(shoppingCart.items()[selectedRow].product));
         return;
     }
     if (lastScannedProduct.has_value()) {
-        QMessageBox::information(this, "Product description",ProductDescriptionFormatter::describe(*lastScannedProduct));
+        QMessageBox::information(this, "Product description",
+                                 ProductDescriptionFormatter::describe(*lastScannedProduct));
         return;
     }
     QMessageBox::information(this, "Product description", "Select a product in the order or scan one first.");
 }
 
-void OrderScreen::removeSelectedItem(){
+void OrderScreen::removeSelectedItem()
+{
     const int selectedRow = orderTable->currentRow();
     if (selectedRow < 0) {
         showMessage("Select a product in the order to remove it.");
@@ -270,7 +303,8 @@ void OrderScreen::removeSelectedItem(){
     showMessage("Product removed from the order.");
 }
 
-void OrderScreen::clearOrder(){
+void OrderScreen::clearOrder()
+{
     const bool orderWasSavedBefore = existingOrder.has_value();
     startNewOrder();
     if (orderWasSavedBefore)
@@ -279,7 +313,8 @@ void OrderScreen::clearOrder(){
         showMessage("The order was cleared.");
 }
 
-void OrderScreen::holdOrder(){
+void OrderScreen::holdOrder()
+{
     if (shoppingCart.isEmpty()) {
         showMessage("Add at least one product before putting the order on hold.");
         return;
@@ -291,7 +326,8 @@ void OrderScreen::holdOrder(){
 
     QString heldOrderId;
     QString problemDescription;
-    if (!heldOrderService.holdOrder(shoppingCart.items(), customerNameLineEdit->text(), existingOrder,heldOrderId, problemDescription)) {
+    if (!heldOrderService.holdOrder(shoppingCart.items(), customerNameLineEdit->text(), existingOrder,
+                                    heldOrderId, problemDescription)) {
         QMessageBox::critical(this, "Put on hold", problemDescription);
         return;
     }
@@ -300,7 +336,8 @@ void OrderScreen::holdOrder(){
     showMessage("Order " + heldOrderId + " was put on hold. Press Resume order to continue it.");
 }
 
-void OrderScreen::resumeOrder(){
+void OrderScreen::resumeOrder()
+{
     vector<HeldOrderSummary> heldOrders;
     QString problemDescription;
     if (!heldOrderService.findHeldOrders(heldOrders, problemDescription)) {
@@ -323,7 +360,8 @@ void OrderScreen::resumeOrder(){
     openOrder(heldOrdersDialog.selectedOrderId());
 }
 
-void OrderScreen::editExistingOrder(){
+void OrderScreen::editExistingOrder()
+{
     vector<HeldOrderSummary> editableOrders;
     QString problemDescription;
     if (!heldOrderService.findEditableOrders(editableOrders, problemDescription)) {
@@ -331,7 +369,11 @@ void OrderScreen::editExistingOrder(){
         return;
     }
     if (editableOrders.empty()) {
-        QMessageBox::information(this, "Edit existing order","There are no orders that can be edited. In-progress orders can be edited at any time. ""Paid orders can be edited for "+ QString::number(OrderConstants::paidOrderEditWindowDays)+ " days after payment, with a manager's approval.");
+        QMessageBox::information(this, "Edit existing order",
+                                 "There are no orders that can be edited. In-progress orders can be edited at any time. "
+                                 "Paid orders can be edited for "
+                                     + QString::number(OrderConstants::paidOrderEditWindowDays)
+                                     + " days after payment, with a manager's approval.");
         return;
     }
 
@@ -356,7 +398,8 @@ void OrderScreen::editExistingOrder(){
     openOrder(chosenOrderId);
 }
 
-void OrderScreen::openOrder(const QString& orderId){
+void OrderScreen::openOrder(const QString& orderId)
+{
     if (existingOrder.has_value() && existingOrder->orderId == orderId) {
         showMessage("Order " + orderId + " is already open.");
         return;
@@ -372,12 +415,15 @@ void OrderScreen::openOrder(const QString& orderId){
     QString putOnHoldText;
     if (!shoppingCart.isEmpty()) {
         if (orderIsSavedAsBilledOrder()) {
-            const QMessageBox::StandardButton answer = QMessageBox::question(this, "Open order","The order " + existingOrder->orderId + " has changes that are not saved. Discard them?");
+            const QMessageBox::StandardButton answer = QMessageBox::question(
+                this, "Open order",
+                "The order " + existingOrder->orderId + " has changes that are not saved. Discard them?");
             if (answer != QMessageBox::Yes)
                 return;
         } else {
             QString currentOrderId;
-            if (!heldOrderService.holdOrder(shoppingCart.items(), customerNameLineEdit->text(), existingOrder,currentOrderId, problemDescription)) {
+            if (!heldOrderService.holdOrder(shoppingCart.items(), customerNameLineEdit->text(), existingOrder,
+                                            currentOrderId, problemDescription)) {
                 QMessageBox::critical(this, "Open order", problemDescription);
                 return;
             }
@@ -412,7 +458,8 @@ void OrderScreen::openOrder(const QString& orderId){
         QMessageBox::warning(this, "Open order", warnings.join("\n"));
 }
 
-void OrderScreen::generateBill(){
+void OrderScreen::generateBill()
+{
     if (shoppingCart.isEmpty()) {
         QMessageBox::warning(this, "Generate bill", "Add at least one product to the order first.");
         return;
@@ -432,7 +479,8 @@ void OrderScreen::generateBill(){
 
     Bill createdBill;
     QString problemDescription;
-    if (!checkoutService.completeCheckout(shoppingCart.items(), checkoutDialog.details(), existingOrder,createdBill, problemDescription)) {
+    if (!checkoutService.completeCheckout(shoppingCart.items(), checkoutDialog.details(), existingOrder,
+                                          createdBill, problemDescription)) {
         QMessageBox::critical(this, "Generate bill", problemDescription);
         return;
     }
